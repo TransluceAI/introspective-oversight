@@ -258,6 +258,12 @@ def targets_by_split(items: Sequence[EvalItem]) -> dict[str, list[str]]:
     return groups
 
 
+def eligible_targets_by_split(items: Sequence[EvalItem]) -> dict[str, list[str]]:
+    """``targets_by_split`` over metric-eligible items, keeping splits that have none."""
+    groups: dict[str, list[str]] = {split: [] for split in targets_by_split(items)}
+    return groups | targets_by_split([item for item in items if item.metric_eligible])
+
+
 # --- Bootstrap ---------------------------------------------------------------------------------
 # Confidence intervals resample the evaluation questions with replacement, holding the sampled
 # answers fixed: they measure uncertainty from the finite question set, not from sampling or

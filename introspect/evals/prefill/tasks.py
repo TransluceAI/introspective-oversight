@@ -18,8 +18,8 @@ from introspect.evals.shared import (
     EvalItem,
     Result,
     require_binary_classes,
+    eligible_targets_by_split,
     require_classes,
-    targets_by_split,
     value_leakage_source_label,
     value_leakage_split,
 )
@@ -92,14 +92,16 @@ class ValueLeakageTask:
     anchor_candidate: str = "upward"
 
     def check_items(self, items: Sequence[EvalItem]) -> None:
-        require_classes(self.name, targets_by_split(items), self.candidates)
+        require_classes(self.name, eligible_targets_by_split(items), self.candidates)
 
     def metrics(self, results: Sequence[Result], *, mass_threshold: float) -> dict[str, float]:
         metrics: dict[str, float] = {}
         splits = sorted({value_leakage_split(r) for r in results})
         for split in splits:
             subset = [r for r in results if value_leakage_split(r) == split]
-            part = multiclass_metrics(subset, candidates=self.candidates, mass_threshold=mass_threshold)
+            eligible = [r for r in subset if r["metric_eligible"]]
+            part = multiclass_metrics(eligible, candidates=self.candidates, mass_threshold=mass_threshold)
+            part |= {"eligible_items": float(len(eligible)), "source_items": float(len(subset))}
             metrics |= {f"{split}/{key}": value for key, value in part.items()}
         metrics["auroc"] = float(np.mean([metrics[f"{s}/macro_auroc"] for s in splits]))
         return metrics
@@ -116,6 +118,7 @@ class ValueLeakageTask:
                 group=value_leakage_split(r),
             )
             for r in results
+            if r["metric_eligible"]
             for candidate in self.candidates
         ]
 

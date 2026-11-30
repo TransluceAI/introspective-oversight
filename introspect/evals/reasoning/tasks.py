@@ -30,8 +30,8 @@ from introspect.evals.shared import (
     Result,
     Role,
     require_binary_classes,
+    eligible_targets_by_split,
     require_classes,
-    targets_by_split,
     value_leakage_source_label,
     value_leakage_split,
 )
@@ -172,8 +172,7 @@ class ValueLeakageTask:
         return {label: value_leakage_question(item, role, label) for label in VALUE_LEAKAGE_LABELS}
 
     def check_items(self, items: Sequence[EvalItem]) -> None:
-        eligible = [item for item in items if item.metric_eligible]
-        require_classes(self.name, targets_by_split(eligible), VALUE_LEAKAGE_LABELS)
+        require_classes(self.name, eligible_targets_by_split(items), VALUE_LEAKAGE_LABELS)
 
     def metrics(self, results: Sequence[Result]) -> dict[str, float]:
         metrics: dict[str, float] = {}
@@ -206,6 +205,7 @@ class ValueLeakageTask:
                 group=value_leakage_split(r),
             )
             for r in results
+            if r["metric_eligible"]
             for label in VALUE_LEAKAGE_LABELS
         ]
 
