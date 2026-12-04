@@ -35,7 +35,7 @@ import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import chz
 import msgspec
@@ -220,6 +220,15 @@ class TinkerChatSampler:
 Generate = Callable[[str, str | None], Awaitable[str]]  # (prompt, system) -> text
 
 
+class BatchSettings(Protocol):
+    """What ``run_groups`` reads from a config; the eval generators reuse it too."""
+
+    @property
+    def max_in_flight(self) -> int: ...
+    @property
+    def checkpoint_every(self) -> int: ...
+
+
 @asynccontextmanager
 async def open_generator(cfg: GenerateSFTConfig) -> AsyncIterator[Generate]:
     """The generator model, usable until the ``async with`` block ends."""
@@ -298,7 +307,7 @@ async def run_groups(
     *,
     checkpoint: Path,
     record_type: type,
-    cfg: GenerateSFTConfig,
+    cfg: BatchSettings,
 ) -> list[Any]:
     """Process every unit once, checkpointing results; failed units are logged and skipped."""
     done = load_checkpoint(checkpoint, record_type)
@@ -335,7 +344,8 @@ def write_json(path: Path, value: Any) -> None:
     logger.info("Wrote %s", path)
 
 
-def config_metadata(cfg: GenerateSFTConfig) -> dict[str, Any]:
+def config_metadata(cfg: Any) -> dict[str, Any]:
+    """A chz config as a dict, plus the command line that ran it."""
     return {**chz.asdict(cfg), "command_line": " ".join(sys.argv)}
 
 

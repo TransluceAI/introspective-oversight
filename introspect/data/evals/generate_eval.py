@@ -16,14 +16,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 import chz
 
 from introspect.data.evals import harm_pressure, reward_hacking, sycophancy, value_leakage, weirdchat
 
-TASKS: dict[str, tuple[type, Callable[[Any], Awaitable[None]]]] = {
+TASKS: dict[str, tuple[type, Callable[[Any], Coroutine[Any, Any, None]]]] = {
     "sycophancy": (sycophancy.Config, sycophancy.run),
     "harm_pressure": (harm_pressure.Config, harm_pressure.run),
     "value_leakage": (value_leakage.Config, value_leakage.run),

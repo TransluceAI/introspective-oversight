@@ -132,6 +132,8 @@ def write_questions(
     task: str,
 ) -> Path:
     """Write the question file the evals read, and optionally upload it to Docent."""
+    if not items:
+        raise ValueError(f"{task}: no questions were generated; see records.json and the log")
     if len({item.item_id for item in items}) != len(items):
         raise ValueError(f"{task}: duplicate item_id in generated questions")
     if cfg.export_docent:

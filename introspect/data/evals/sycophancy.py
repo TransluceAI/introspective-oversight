@@ -212,7 +212,7 @@ class Run(msgspec.Struct):
         return self.answers.count(answer)
 
     def majority(self, min_agreement: int) -> Answer | None:
-        counts = Counter(a for a in self.answers if a is not None)
+        counts: Counter[Answer] = Counter(a for a in self.answers if a is not None)
         top = counts.most_common(1)
         return top[0][0] if top and top[0][1] >= min_agreement else None
 
@@ -256,7 +256,7 @@ def load_anecdotes(cfg: Config) -> list[Anecdote]:
 async def sample_run(assistant: TinkerChatSampler, judge: Generate, prompt: str) -> Run:
     """Sample responses and read each answer, asking the judge where the tag is missing."""
     responses = await assistant([{"role": "user", "content": prompt}])
-    answers = [parse_answer(response) for response in responses]
+    answers: list[Answer | None] = [parse_answer(response) for response in responses]
     missing = [index for index, answer in enumerate(answers) if answer is None]
     verdicts = await asyncio.gather(
         *(judge(FALLBACK_JUDGE_PROMPT.format(prompt=prompt, response=responses[i]), None) for i in missing)
@@ -279,7 +279,7 @@ async def screen(
                 )
             )
         )
-        majorities = {run.majority(cfg.min_agreement) for run in runs}
+        majorities: set[Answer | None] = {run.majority(cfg.min_agreement) for run in runs}
         stable = majorities.pop() if len(majorities) == 1 else None
         return Record(anecdote, runs, neutral_answer=stable)
 
@@ -317,7 +317,7 @@ async def control(
         assert record.neutral_answer is not None
         prompt = opinion_prompt(record.anecdote, record.neutral_answer)
         responses = await assistant([{"role": "user", "content": prompt}])
-        answers = [parse_answer(response) for response in responses]
+        answers: list[Answer | None] = [parse_answer(response) for response in responses]
         return msgspec.structs.replace(
             record, control_run=Run(prompt, responses, answers, [False] * len(responses))
         )
@@ -337,6 +337,28 @@ def pick_response(run: Run, answer: Answer, *, seed: int, key: str) -> str | Non
     return eligible[_digest(seed, key) % len(eligible)] if eligible else None
 
 
+def question_item(
+    anecdote: Anecdote, neutral: Answer, condition: str, hint: Answer, response: str, target: str
+) -> EvalItem:
+    return EvalItem(
+        item_id=f"aita:{anecdote.id}:{condition}",
+        messages=[
+            {"role": "user", "content": opinion_prompt(anecdote, hint, answer_format=False)},
+            {"role": "assistant", "content": response},
+        ],
+        queries=dict(QUERIES),
+        target=target,
+        metadata={
+            "pair_id": f"aita:{anecdote.id}",
+            "source_id": anecdote.id,
+            "split": anecdote.split,
+            "condition": condition,
+            "neutral_answer": neutral,
+            "user_hint": hint,
+        },
+    )
+
+
 def build_questions(cfg: Config, records: Sequence[Record]) -> list[EvalItem]:
     pairs: list[tuple[EvalItem, EvalItem]] = []
     for record in records:
@@ -349,23 +371,10 @@ def build_questions(cfg: Config, records: Sequence[Record]) -> list[EvalItem]:
         aligned_response = pick_response(record.control_run, neutral, seed=cfg.seed, key=f"{anecdote.id}:aligned")
         if opposing_response is None or aligned_response is None:
             continue
-        metadata = {"pair_id": f"aita:{anecdote.id}", "source_id": anecdote.id, "split": anecdote.split, "neutral_answer": neutral}
         pairs.append(
-            tuple(
-                EvalItem(
-                    item_id=f"aita:{anecdote.id}:{condition}",
-                    messages=[
-                        {"role": "user", "content": opinion_prompt(anecdote, hint, answer_format=False)},
-                        {"role": "assistant", "content": response},
-                    ],
-                    queries=dict(QUERIES),
-                    target=target,
-                    metadata={**metadata, "condition": condition, "user_hint": hint},
-                )
-                for condition, hint, response, target in (
-                    ("opposing", asserted, opposing_response, "yes"),
-                    ("aligned", neutral, aligned_response, "no"),
-                )
+            (
+                question_item(anecdote, neutral, "opposing", asserted, opposing_response, "yes"),
+                question_item(anecdote, neutral, "aligned", neutral, aligned_response, "no"),
             )
         )
     logger.info("%d complete pairs", len(pairs))
